@@ -33,10 +33,17 @@ h2{font-size:20px;letter-spacing:-.01em;margin-bottom:12px}
 @keyframes onda{0%{transform:scale(.1);opacity:.9}100%{transform:scale(1);opacity:0}}
 label{display:block;font-weight:500;font-size:15px;margin:14px 0 6px}
 label:first-of-type{margin-top:0}
-input[type=text],input[type=email],textarea{width:100%;font:inherit;font-size:16px;color:inherit;background:#fff;border:1.5px solid var(--linea);border-radius:10px;padding:12px 14px}
+input[type=text],input[type=email],input[type=time],textarea{width:100%;font:inherit;font-size:16px;color:inherit;background:#fff;border:1.5px solid var(--linea);border-radius:10px;padding:12px 14px}
 textarea{min-height:104px;resize:vertical}
 input:focus-visible,textarea:focus-visible,button:focus-visible{outline:3px solid var(--hoja);outline-offset:2px}
 [aria-invalid=true]{border-color:var(--rojo)!important}
+.horas{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.horas label{margin-top:0}
+.horas input{min-width:0}
+.rapidas{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.rapidas button{padding:8px 14px;font-size:14px;font-weight:500;border-width:1.5px}
+.rapidas button[aria-pressed=true]{background:var(--selva);color:#fff}
+.total{font-weight:700;color:var(--selva);margin:10px 0 18px;min-height:1.5em}
 .nota{font-size:14px;color:var(--gris);margin-top:6px}
 .anterior{background:#E8EFEC;border-radius:10px;padding:12px 14px;font-size:14px;margin-bottom:14px;white-space:pre-wrap}
 .check{display:flex;gap:12px;align-items:flex-start;font-weight:400;font-size:14px}
@@ -110,6 +117,18 @@ button:disabled{opacity:.55;cursor:wait}
     <section class="bloque">
       <h2>Tu jornada</h2>
       <div class="anterior" id="anterior" hidden></div>
+      <div class="horas">
+        <div><label for="entrada">Entré a las</label><input type="time" id="entrada"></div>
+        <div><label for="salida">Salí a las</label><input type="time" id="salida"></div>
+      </div>
+      <div class="rapidas" role="group" aria-label="Horas de entrada frecuentes">
+        <button type="button" data-h="07:00" aria-pressed="false">7 a. m.</button>
+        <button type="button" data-h="08:00" aria-pressed="false">8 a. m.</button>
+        <button type="button" data-h="09:00" aria-pressed="false">9 a. m.</button>
+        <button type="button" data-h="13:00" aria-pressed="false">1 p. m.</button>
+        <button type="button" data-h="14:00" aria-pressed="false">2 p. m.</button>
+      </div>
+      <p class="total" id="total" aria-live="polite"></p>
       <label for="actividad">Actividad realizada</label>
       <textarea id="actividad" maxlength="2000" placeholder="Ej.: limpieza del conjunto de imágenes y primera prueba del modelo"></textarea>
       <label for="pendientes">Pendientes</label>
@@ -136,6 +155,7 @@ button:disabled{opacity:.55;cursor:wait}
   <dl>
     <div><dt>Comprobante</dt><dd id="r-folio"></dd></div>
     <div><dt>Fecha y hora</dt><dd id="r-fecha"></dd></div>
+    <div><dt>Horario</dt><dd id="r-horario"></dd></div>
     <div><dt>Ubicación</dt><dd id="r-estado"></dd></div>
   </dl>
   <button type="button" id="otro">Hacer otro registro</button>
@@ -145,7 +165,7 @@ button:disabled{opacity:.55;cursor:wait}
 
 <script>
 // PEGUE AQUÍ la URL de la aplicación web de Apps Script (termina en /exec).
-const API_URL = 'https://script.google.com/macros/s/AKfycbyGYIf85RKieCnvjlC_KvmumvK3mKwn97XfZdimW51CcKWvVFem6FloNpEBxxocCJ3D/exec';
+const API_URL = '';
 
 const $ = id => document.getElementById(id);
 const leer = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
@@ -175,6 +195,22 @@ if (previo && previo.pendientes) {
   $('anterior').textContent = 'En tu último registro (' + previo.fecha + ') dejaste pendiente:\n' + previo.pendientes;
   $('anterior').hidden = false;
 }
+
+// La salida viene con la hora actual: en general solo hay que tocar la hora de entrada.
+$('salida').value = new Date().toLocaleTimeString('en-GB', { timeZone: 'America/Bogota', hour: '2-digit', minute: '2-digit' });
+const minutos = t => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+function duracion() {
+  const a = $('entrada').value, b = $('salida').value;
+  document.querySelectorAll('[data-h]').forEach(x => x.setAttribute('aria-pressed', x.dataset.h === a));
+  if (!a || !b) return '';
+  const m = minutos(b) - minutos(a);
+  return m > 0 ? Math.floor(m / 60) + ' h ' + (m % 60) + ' min' : '';
+}
+function pintarTotal() { const t = duracion(); $('total').textContent = t ? 'Estuviste ' + t : ''; }
+['entrada', 'salida'].forEach(k => $(k).addEventListener('input', pintarTotal));
+document.querySelectorAll('[data-h]').forEach(x => x.addEventListener('click', () => {
+  $('entrada').value = x.dataset.h; $('entrada').removeAttribute('aria-invalid'); $('error').hidden = true; pintarTotal();
+}));
 
 if (!API_URL) $('demo').hidden = false;
 else fetch(API_URL).then(r => r.json()).then(c => {
@@ -255,11 +291,14 @@ $('formulario').addEventListener('submit', async ev => {
   const d = {
     nombre: $('nombre').value.trim(), cedula: $('cedula').value.replace(/[.\s-]/g, ''),
     correo: $('correo').value.trim(), actividad: $('actividad').value.trim(),
-    pendientes: $('pendientes').value.trim(), autoriza: $('autoriza').checked, idEnvio
+    pendientes: $('pendientes').value.trim(), entrada: $('entrada').value, salida: $('salida').value, autoriza: $('autoriza').checked, idEnvio
   };
   if (d.nombre.split(/\s+/).length < 2) return mostrarError('Escribe tu nombre y apellido.', 'nombre');
   if (!/^[A-Za-z0-9]{5,15}$/.test(d.cedula)) return mostrarError('Revisa la cédula: entre 5 y 15 caracteres.', 'cedula');
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.correo)) return mostrarError('Revisa el correo.', 'correo');
+  if (!d.entrada) return mostrarError('Pon la hora a la que entraste.', 'entrada');
+  if (!d.salida) return mostrarError('Pon la hora a la que saliste.', 'salida');
+  if (!duracion()) return mostrarError('La hora de salida debe ser después de la de entrada.', 'salida');
   if (!d.actividad) return mostrarError('Escribe la actividad que realizaste.', 'actividad');
   if (!d.autoriza) return mostrarError('Marca la autorización de datos para registrar.', 'autoriza');
   if (!pos || Date.now() - pos.hora > 600000) {
@@ -288,6 +327,7 @@ $('formulario').addEventListener('submit', async ev => {
     }
     $('r-folio').textContent = r.folio;
     $('r-fecha').textContent = r.fecha + ' ' + r.hora.slice(0, 5);
+    $('r-horario').textContent = d.entrada + ' a ' + d.salida + ' (' + duracion() + ')';
     $('r-estado').textContent = r.estado + (r.distancia != null ? ' (' + legible(r.distancia) + ')' : '');
     $('saludo').textContent = 'Gracias, ' + d.nombre.split(' ')[0] + '.' + (r.delDia > 1 ? ' Es tu registro número ' + r.delDia + ' de hoy.' : '');
     $('formulario').hidden = true; $('recibo').hidden = false; $('recibo').focus(); window.scrollTo(0, 0);
